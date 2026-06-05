@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Sistema NF Profissional - Multi Usuários</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+    :root { --primary: #1abc9c; --dark: #2c3e50; }
+    * { box-sizing: border-box; margin:0; padding:0; }
+    body {
+        font-family: 'Segoe UI', Arial, sans-serif;
+        background: linear-gradient(135deg, #f4f6f9, #e8ecef);
+        color: #333;
+    }
+    .login-container {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(0,0,0,0.75); display: flex; align-items: center;
+        justify-content: center; z-index: 1000;
+    }
+    .login-card, .modal {
+        background: white; padding: 40px; border-radius: 16px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.2); width: 100%; max-width: 380px;
+        text-align: center;
+    }
+    .modal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2000; display: none; }
+    input { width: 100%; padding: 14px; margin: 10px 0; border: 2px solid #ddd; border-radius: 10px; font-size: 16px; }
+    input:focus { border-color: var(--primary); outline: none; }
+    .botao { width: 100%; padding: 15px; background: var(--primary); color: white; border: none; border-radius: 10px; cursor: pointer; font-size: 16px; font-weight: 600; margin-top: 10px; }
+    .botao:hover { background: #16a085; }
+    .botao-edit { background: #f39c12; }
+    .botao-edit:hover { background: #e67e22; }
+
+    .menu { width: 260px; height: 100vh; position: fixed; background: var(--dark); color: white; padding-top: 30px; box-shadow: 4px 0 20px rgba(0,0,0,0.25); overflow-y: auto; z-index: 100; }
+    .menu button { width: 100%; padding: 18px 25px; border: none; background: transparent; color: white; text-align: left; cursor: pointer; font-size: 16px; transition: all 0.3s; display: flex; align-items: center; gap: 12px; }
+    .menu button:hover, .menu button.active { background: var(--primary); padding-left: 35px; }
+
+    .conteudo { margin-left: 260px; padding: 35px; min-height: 100vh; }
+    h2 { margin-bottom: 20px; color: var(--dark); border-bottom: 4px solid var(--primary); padding-bottom: 12px; }
+    .card { background: white; padding: 30px; border-radius: 16px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); max-width: 580px; }
+    table { width: 100%; background: white; border-collapse: collapse; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 25px rgba(0,0,0,0.1); }
+    th { background: var(--primary); color: white; padding: 14px 10px; text-align: left; position: sticky; top: 0; }
+    td { padding: 12px 10px; border-bottom: 1px solid #eee; font-size: 14px; }
+    tr:hover { background: #f0fffb !important; }
+    .recebido { background: #d4f4d4 !important; }
+    .lancado { background: #c8e4ff !important; }
+    .actions { display: flex; gap: 12px; margin: 15px 0; flex-wrap: wrap; }
+    .botao-export { background: #3498db; }
+    .botao-apagar { background: #e74c3c; width: auto; padding: 12px 20px; }
+</style>
+</head>
+<body>
+
+<!-- TELA DE LOGIN -->
+<div id="telaLogin" class="login-container">
+    <div class="login-card">
+        <h2>🔐 Sistema NF Profissional</h2>
+        <input type="text" id="usuario" placeholder="Usuário" value="admin">
+        <input type="password" id="senha" placeholder="Senha" value="123456">
+        <button class="botao" onclick="fazerLogin()">Entrar</button>
+        <br><br>
+        <small>Usuário padrão: <b>admin</b> / <b>123456</b></small>
+    </div>
+</div>
+
+<!-- MODAL EDITAR USUÁRIO -->
+<div id="modalEditar" class="modal">
+    <div class="login-card">
+        <h2>✏️ Editar Usuário</h2>
+        <input type="hidden" id="indexEditar">
+        <input type="text" id="editUsuario" placeholder="Nome de usuário" readonly>
+        <input type="password" id="editSenha" placeholder="Nova Senha">
+        <button class="botao" onclick="salvarEdicao()">💾 Salvar Alterações</button>
+        <button class="botao" style="background:#95a5a6;margin-top:8px;" onclick="fecharModal()">Cancelar</button>
+    </div>
+</div>
+
+<!-- APLICAÇÃO -->
+<div id="app" style="display:none;">
+    <div class="menu">
+        <button onclick="abrirTela('notas')" class="active">📋 Notas Fiscais</button>
+        <button onclick="abrirTela('receb')">📦 Recebimento</button>
+        <button onclick="abrirTela('sap')">💼 Lançamento SAP</button>
+        <button onclick="abrirTela('bd')">📥 Importar Excel</button>
+        <button onclick="abrirTela('usuarios')" id="btnUsuarios" style="display:none;">👥 Gerenciar Usuários</button>
+        <button onclick="logout()" style="margin-top:30px; color:#ff6b6b;">🚪 Sair</button>
+    </div>
+
+    <div class="conteudo">
+        <!-- NOTAS FISCAIS -->
+        <div id="notas" class="tela" style="display:block;">
+            <h2>📋 Notas Fiscais</h2>
+            <div class="actions">
+                <button class="botao botao-apagar" onclick="apagarNotas()">🗑 Apagar Todas</button>
+                <button class="botao botao-export" onclick="exportarExcel()">📤 Exportar Excel</button>
+            </div>
+            <input type="text" id="filtro" placeholder="🔎 Buscar..." onkeyup="filtrarTabela()">
+            <table id="tabelaNotas"></table>
+        </div>
+
+        <!-- RECEBIMENTO -->
+        <div id="receb" class="tela">
+            <h2>📦 Confirmação de Recebimento</h2>
+            <div class="card">
+                <input id="chaveReceb" oninput="buscarReceb()" placeholder="Chave de Acesso">
+                <input id="numeroReceb" placeholder="Número" readonly>
+                <input id="cnpjReceb" placeholder="CNPJ Emissor" readonly>
+                <input id="razaoReceb" placeholder="Razão Social" readonly>
+                <input id="dataReceb" placeholder="Data Emissão" readonly>
+                <input id="valorReceb" placeholder="Valor" readonly>
+                <button class="botao" onclick="confirmarReceb()">✅ Confirmar Recebimento</button>
+            </div>
+        </div>
+
+        <!-- SAP -->
+        <div id="sap" class="tela">
+            <h2>💼 Lançamento SAP</h2>
+            <div class="card">
+                <input id="chaveSAP" oninput="buscarSAP()" placeholder="Chave de Acesso">
+                <input id="numeroSAP" placeholder="Número" readonly>
+                <input id="cnpjSAP" placeholder="CNPJ" readonly>
+                <input id="razaoSAP" placeholder="Razão Social" readonly>
+                <input id="valorSAP" placeholder="Valor" readonly>
+                <button class="botao" onclick="confirmarSAP()">✅ Confirmar Lançamento SAP</button>
+            </div>
+        </div>
+
+        <!-- IMPORTAR -->
+        <div id="bd" class="tela">
+            <h2>📥 Importar Excel</h2>
+            <div class="card">
+                <input type="file" id="arquivoExcel" accept=".xlsx,.xls"><br><br>
+                <button class="botao" onclick="lerExcel()">📤 Importar Notas do Excel</button>
+            </div>
+        </div>
+
+        <!-- GERENCIAR USUÁRIOS -->
+        <div id="usuarios" class="tela">
+            <h2>👥 Gerenciar Usuários</h2>
+            <div class="card">
+                <h3>Adicionar Novo Usuário</h3>
+                <input type="text" id="novoUsuario" placeholder="Nome de usuário">
+                <input type="password" id="novaSenha" placeholder="Senha">
+                <button class="botao" onclick="adicionarUsuario()">➕ Adicionar Usuário</button>
+
+                <h3 style="margin-top:30px;">Usuários Cadastrados</h3>
+                <table id="tabelaUsuarios" style="margin-top:15px;"></table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ==================== USUÁRIOS ====================
+let usuarios = JSON.parse(localStorage.getItem("usuariosNF")) || [
+    { usuario: "admin", senha: "123456" }
+];
+
+function salvarUsuarios(){
+    localStorage.setItem("usuariosNF", JSON.stringify(usuarios));
+}
+
+function fazerLogin(){
+    const usuarioInput = document.getElementById("usuario").value.trim().toLowerCase();
+    const senhaInput = document.getElementById("senha").value;
+
+    const user = usuarios.find(u => u.usuario.toLowerCase() === usuarioInput && u.senha === senhaInput);
+    if(user){
+        localStorage.setItem("usuarioLogado", usuarioInput);
+        document.getElementById("telaLogin").style.display = "none";
+        document.getElementById("app").style.display = "block";
+        document.getElementById("btnUsuarios").style.display = (usuarioInput === "admin") ? "block" : "none";
+        carregar();
+    } else {
+        alert("❌ Usuário ou senha incorretos!");
+    }
+}
+
+function logout(){
+    if(confirm("Deseja sair do sistema?")){
+        document.getElementById("app").style.display = "none";
+        document.getElementById("telaLogin").style.display = "flex";
+        document.getElementById("senha").value = "";
+    }
+}
+
+// ==================== GERENCIAR USUÁRIOS ====================
+function adicionarUsuario(){
+    const novoUser = document.getElementById("novoUsuario").value.trim().toLowerCase();
+    const novaSen = document.getElementById("novaSenha").value;
+
+    if(!novoUser || !novaSen) return alert("Preencha usuário e senha!");
+    if(usuarios.some(u => u.usuario.toLowerCase() === novoUser)){
+        return alert("Este usuário já existe!");
+    }
+
+    usuarios.push({ usuario: novoUser, senha: novaSen });
+    salvarUsuarios();
+    carregarTabelaUsuarios();
+    alert("✅ Usuário adicionado!");
+    document.getElementById("novoUsuario").value = "";
+    document.getElementById("novaSenha").value = "";
+}
+
+function carregarTabelaUsuarios(){
+    const tabela = document.getElementById("tabelaUsuarios");
+    tabela.innerHTML = `<tr><th>Usuário</th><th>Ações</th></tr>`;
+    
+    usuarios.forEach((u, index) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td>${u.usuario}</td>
+            <td>
+                <button onclick="editarUsuario(${index})" class="botao-edit" style="padding:6px 12px; font-size:13px;">Editar</button>
+                ${u.usuario !== "admin" ? `<button onclick="removerUsuario(${index})" style="background:#e74c3c;color:white;border:none;padding:6px 12px;border-radius:5px;cursor:pointer;">Remover</button>` : ''}
+            </td>
+        `;
+        tabela.appendChild(tr);
+    });
+}
+
+function editarUsuario(index){
+    const user = usuarios[index];
+    document.getElementById("indexEditar").value = index;
+    document.getElementById("editUsuario").value = user.usuario;
+    document.getElementById("editSenha").value = "";
+    document.getElementById("modalEditar").style.display = "block";
+    
+    // Não permite editar nome do admin
+    document.getElementById("editUsuario").readOnly = (user.usuario === "admin");
+}
+
+function salvarEdicao(){
+    const index = parseInt(document.getElementById("indexEditar").value);
+    const novoNome = document.getElementById("editUsuario").value.trim().toLowerCase();
+    const novaSenha = document.getElementById("editSenha").value;
+
+    if(!novaSenha) return alert("Digite a nova senha!");
+
+    if(usuarios[index].usuario !== "admin"){
+        // Verifica se novo nome já existe
+        if(novoNome && novoNome !== usuarios[index].usuario && usuarios.some(u => u.usuario === novoNome)){
+            return alert("Este nome de usuário já está em uso!");
+        }
+        if(novoNome) usuarios[index].usuario = novoNome;
+    }
+
+    usuarios[index].senha = novaSenha;
+    salvarUsuarios();
+    fecharModal();
+    carregarTabelaUsuarios();
+    alert("✅ Usuário atualizado com sucesso!");
+}
+
+function fecharModal(){
+    document.getElementById("modalEditar").style.display = "none";
+}
+
+function removerUsuario(index){
+    if(usuarios[index].usuario === "admin") return alert("Não é possível remover o admin!");
+    if(confirm("Remover este usuário?")){
+        usuarios.splice(index, 1);
+        salvarUsuarios();
+        carregarTabelaUsuarios();
+    }
+}
+
+// ==================== FUNÇÕES DO SISTEMA NF (igual anterior) ====================
+function abrirTela(id){
+    document.querySelectorAll(".tela").forEach(t => t.style.display = "none");
+    document.getElementById(id).style.display = "block";
+
+    document.querySelectorAll(".menu button").forEach(btn => btn.classList.remove("active"));
+    const activeBtn = Array.from(document.querySelectorAll(".menu button")).find(b => b.getAttribute("onclick")?.includes(id));
+    if(activeBtn) activeBtn.classList.add("active");
+
+    if(id === "usuarios") carregarTabelaUsuarios();
+}
+
+function salvar(){ localStorage.setItem("tabelaNF", document.getElementById("tabelaNotas").innerHTML); }
+function carregar(){ const d = localStorage.getItem("tabelaNF"); if(d) document.getElementById("tabelaNotas").innerHTML = d; }
+
+function exportarExcel(){
+    const tabela = document.getElementById("tabelaNotas");
+    if(tabela.rows.length <= 1) return alert("Não há notas para exportar!");
+    const wb = XLSX.utils.table_to_book(tabela, {sheet:"Notas Fiscais"});
+    XLSX.writeFile(wb, `Notas_Fiscais_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+function lerExcel(){
+    const arq = document.getElementById("arquivoExcel").files[0];
+    if(!arq) return alert("Selecione um arquivo Excel!");
+    const reader = new FileReader();
+    reader.onload = e => {
+        try {
+            const wb = XLSX.read(e.target.result, {type:'binary'});
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const data = XLSX.utils.sheet_to_json(ws, {header:1});
+            const tabela = document.getElementById("tabelaNotas");
+            if(tabela.rows.length === 0){
+                tabela.innerHTML = `<tr><th>UF</th><th>CHAVE</th><th>NÚMERO</th><th>SÉRIE</th><th>EMISSÃO</th><th>CNPJ EMISSOR</th><th>IE EMISSOR</th><th>RAZÃO SOCIAL</th><th>CNPJ DEST</th><th>IE DEST</th><th>RAZÃO DEST</th><th>CFOP</th><th>SELAGEM</th><th>SITUAÇÃO</th><th>TIPO</th><th>VALOR</th><th>RECEBIDO</th><th>SAP</th></tr>`;
+            }
+            let duplicadas = 0;
+            data.forEach((linha, i) => {
+                if(i === 0 || !linha[1]) return;
+                const chave = String(linha[1]).replace(/["']/g, '').trim();
+                if(!chave) return;
+                if([...tabela.rows].some(r => r.cells[1] && r.cells[1].innerText === chave)){ duplicadas++; return; }
+                let row = "<tr>";
+                for(let c = 0; c < 16; c++) row += `<td>${String(linha[c] || "").replace(/["']/g, '').trim()}</td>`;
+                row += `<td>NAO</td><td>NAO</td></tr>`;
+                tabela.innerHTML += row;
+            });
+            salvar();
+            alert(duplicadas > 0 ? `✅ Importado! ${duplicadas} duplicada(s).` : "✅ Importado com sucesso!");
+        } catch(err){ alert("Erro: " + err.message); }
+    };
+    reader.readAsBinaryString(arq);
+}
+
+function buscar(chave){
+    const tabela = document.getElementById("tabelaNotas");
+    for(let i = 1; i < tabela.rows.length; i++){
+        if(tabela.rows[i].cells[1]?.innerText === chave) return tabela.rows[i];
+    }
+    return null;
+}
+
+function buscarReceb(){
+    const linha = buscar(document.getElementById("chaveReceb").value.trim());
+    if(linha){
+        document.getElementById("numeroReceb").value = linha.cells[2].innerText;
+        document.getElementById("cnpjReceb").value = linha.cells[5].innerText;
+        document.getElementById("razaoReceb").value = linha.cells[7].innerText;
+        document.getElementById("dataReceb").value = linha.cells[4].innerText;
+        document.getElementById("valorReceb").value = linha.cells[15].innerText;
+    }
+}
+
+function confirmarReceb(){
+    const chave = document.getElementById("chaveReceb").value.trim();
+    const linha = buscar(chave);
+    if(linha){
+        linha.cells[16].innerText = "SIM";
+        linha.classList.add("recebido");
+        salvar();
+        alert("✅ Recebimento confirmado!");
+        document.getElementById("chaveReceb").value = "";
+    } else alert("❌ Nota não encontrada!");
+}
+
+function buscarSAP(){
+    const linha = buscar(document.getElementById("chaveSAP").value.trim());
+    if(linha){
+        document.getElementById("numeroSAP").value = linha.cells[2].innerText;
+        document.getElementById("cnpjSAP").value = linha.cells[5].innerText;
+        document.getElementById("razaoSAP").value = linha.cells[7].innerText;
+        document.getElementById("valorSAP").value = linha.cells[15].innerText;
+    }
+}
+
+function confirmarSAP(){
+    const chave = document.getElementById("chaveSAP").value.trim();
+    const linha = buscar(chave);
+    if(linha){
+        linha.cells[17].innerText = "SIM";
+        linha.classList.add("lancado");
+        salvar();
+        alert("✅ Lançamento SAP confirmado!");
+        document.getElementById("chaveSAP").value = "";
+    } else alert("❌ Nota não encontrada!");
+}
+
+function filtrarTabela(){
+    const termo = document.getElementById("filtro").value.toLowerCase().trim();
+    const linhas = document.getElementById("tabelaNotas").rows;
+    for(let i = 1; i < linhas.length; i++){
+        const texto = Array.from(linhas[i].cells).map(c => (c.innerText || "").toLowerCase()).join(" ");
+        linhas[i].style.display = texto.includes(termo) ? "" : "none";
+    }
+}
+
+function apagarNotas(){
+    if(confirm("⚠️ Apagar TODAS as notas?")) {
+        document.getElementById("tabelaNotas").innerHTML = "";
+        localStorage.removeItem("tabelaNF");
+    }
+}
+
+window.onload = () => {};
+</script>
+</body>
+</html>
